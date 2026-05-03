@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FuturoCash</title>
+
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@600&family=Inter&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+body {font-family:'Inter',sans-serif;background:#F4F6F8;margin:0;padding:20px;}
+h1,h2,h3{font-family:'Poppins',sans-serif;}
+.container-max{max-width:1200px;margin:auto;}
+
+.glass-header{display:flex;justify-content:space-between;align-items:center;background:white;padding:20px;border-radius:20px;box-shadow:0 10px 20px rgba(0,0,0,0.05);}
+.logo-area{font-weight:bold;}
+.month-picker input{padding:8px;border-radius:10px;border:1px solid #ddd;}
+
+.kpi-grid{display:flex;gap:15px;margin-top:20px;}
+.kpi-card{flex:1;background:white;padding:20px;border-radius:20px;box-shadow:0 10px 20px rgba(0,0,0,0.05);}
+
+.double-panel{display:flex;gap:20px;margin-top:20px;}
+.form-card,.chart-card{flex:1;background:white;padding:20px;border-radius:20px;box-shadow:0 10px 20px rgba(0,0,0,0.05);}
+
+input,select{padding:10px;margin:5px;border-radius:10px;border:1px solid #ddd;}
+button{padding:12px;background:linear-gradient(135deg,#1DB954,#7C3AED);color:white;border:none;border-radius:30px;cursor:pointer;}
+
+.transaction-section{background:white;margin-top:20px;padding:20px;border-radius:20px;}
+.trans-item{display:flex;justify-content:space-between;padding:10px;margin-top:10px;border-left:5px solid;}
+.receita{border-color:#10B981;}
+.despesa{border-color:#EF4444;}
+
+.insights-card{background:white;padding:20px;border-radius:20px;margin-top:20px;box-shadow:0 10px 20px rgba(0,0,0,0.05);}
+</style>
+</head>
+
+<body>
+
+<div class="container-max">
+
+<div class="glass-header">
+    <div class="logo-area">💰 FuturoCash</div>
+    <div class="month-picker"><input type="month" id="monthSelector"></div>
+</div>
+
+<div class="kpi-grid">
+    <div class="kpi-card"><div>Saldo</div><h2 id="kpiSaldo">R$0</h2></div>
+    <div class="kpi-card"><div>Receitas</div><h2 id="kpiReceitas">R$0</h2></div>
+    <div class="kpi-card"><div>Despesas</div><h2 id="kpiDespesas">R$0</h2></div>
+</div>
+
+<div class="double-panel">
+    <div class="form-card">
+        <h3>Adicionar</h3>
+        <input id="descInput" placeholder="Ex: Moto, Luz, Cartão">
+        <input id="valorInput" type="number" placeholder="Valor">
+        <select id="tipoInput">
+            <option value="receita">Receita</option>
+            <option value="despesa">Despesa</option>
+        </select>
+        <button id="btnAdicionar">Adicionar</button>
+    </div>
+
+    <div class="chart-card">
+        <canvas id="mesChart"></canvas>
+    </div>
+</div>
+
+<div class="chart-card">
+    <h3>Detalhamento</h3>
+    <canvas id="detalheChart"></canvas>
+</div>
+
+<div class="insights-card">
+    <h3>🤖 IA</h3>
+    <p id="analiseIA"></p>
+</div>
+
+<div class="insights-card">
+    <h3>🔮 Previsão Inteligente</h3>
+    <p id="previsaoTexto"></p>
+</div>
+
+<div class="transaction-section">
+    <h3>Transações</h3>
+    <div id="transactionList"></div>
+</div>
+
+</div>
+
+<script>
+let transacoes = JSON.parse(localStorage.getItem("financeProIA_v2")) || [];
+
+function salvar(){localStorage.setItem("financeProIA_v2", JSON.stringify(transacoes));}
+
+function definirMesAtual(){monthSelector.value=new Date().toISOString().slice(0,7);}
+function obterMesAtual(){return monthSelector.value;}
+
+function adicionarTransacao(){
+    const desc=descInput.value;
+    const valor=parseFloat(valorInput.value);
+    const tipo=tipoInput.value;
+    const mes=obterMesAtual();
+
+    if(!desc||!valor)return alert("Preencha tudo!");
+
+    transacoes.push({id:Date.now(),desc,valor,tipo,mes});
+    salvar();
+    atualizar();
+}
+
+function atualizar(){
+    const mes=obterMesAtual();
+    let r=0,d=0;
+    transactionList.innerHTML="";
+
+    let dados=transacoes.filter(t=>t.mes===mes);
+
+    dados.forEach(t=>{
+        if(t.tipo==="receita")r+=t.valor;
+        else d+=t.valor;
+
+        transactionList.innerHTML+=`
+        <div class="trans-item ${t.tipo}">
+        ${t.desc} - R$ ${t.valor.toFixed(2)}
+        <button onclick="remover(${t.id})">X</button>
+        </div>`;
+    });
+
+    kpiSaldo.innerText="R$ "+(r-d).toFixed(2);
+    kpiReceitas.innerText="R$ "+r.toFixed(2);
+    kpiDespesas.innerText="R$ "+d.toFixed(2);
+
+    graficoPrincipal(r,d);
+    graficoDetalhado(dados);
+    ia(r,d);
+    prever();
+}
+
+function remover(id){
+    transacoes=transacoes.filter(t=>t.id!==id);
+    salvar();
+    atualizar();
+}
+
+/* GRÁFICOS (NÃO ALTERADOS) */
+let chart;
+function graficoPrincipal(r,d){
+    if(chart)chart.destroy();
+    chart=new Chart(mesChart,{
+        type:'doughnut',
+        data:{labels:['Receita','Despesa'],datasets:[{data:[r,d]}]}
+    });
+}
+
+let detalhe;
+function graficoDetalhado(dados){
+    let cat={};
+    dados.forEach(t=>{
+        if(t.tipo==="despesa")cat[t.desc]=(cat[t.desc]||0)+t.valor;
+    });
+
+    let labels=[],valores=[],cores=[];
+    for(let c in cat){
+        labels.push(c);
+        valores.push(cat[c]);
+        cores.push(`hsl(${Math.random()*360},70%,60%)`);
+    }
+
+    if(detalhe)detalhe.destroy();
+    detalhe=new Chart(detalheChart,{
+        type:'pie',
+        data:{labels:labels,datasets:[{data:valores,backgroundColor:cores}]}
+    });
+}
+
+/* IA */
+function ia(r,d){
+    analiseIA.innerText = d>r ? "⚠️ Gastando mais do que ganha" : "🔥 Boa gestão financeira";
+}
+
+/* 🔮 NOVA PREVISÃO AVANÇADA */
+function prever(){
+    if(transacoes.length < 2){
+        previsaoTexto.innerText="Adicione mais dados para previsão precisa.";
+        return;
+    }
+
+    let meses = {};
+
+    transacoes.forEach(t=>{
+        if(!meses[t.mes]){
+            meses[t.mes]={r:0,d:0,cartao:0};
+        }
+
+        if(t.tipo==="receita") meses[t.mes].r+=t.valor;
+        else{
+            meses[t.mes].d+=t.valor;
+
+            if(t.desc.toLowerCase().includes("cartao") || t.desc.toLowerCase().includes("cartão")){
+                meses[t.mes].cartao+=t.valor;
+            }
+        }
+    });
+
+    let totalR=0,totalD=0,totalCartao=0,count=0;
+
+    for(let m in meses){
+        totalR+=meses[m].r;
+        totalD+=meses[m].d;
+        totalCartao+=meses[m].cartao;
+        count++;
+    }
+
+    let mediaR=totalR/count;
+    let mediaD=totalD/count;
+    let mediaCartao=totalCartao/count;
+    let saldo=mediaR-mediaD;
+
+    let status="",cor="";
+
+    if(saldo > mediaR*0.3){
+        status="🟢 VERDE (ótima sobra)";
+        cor="#10B981";
+    } else if(saldo > 0){
+        status="🟡 ALERTA (sobra baixa)";
+        cor="#F59E0B";
+    } else {
+        status="🔴 VERMELHO (risco de dívida)";
+        cor="#EF4444";
+    }
+
+    let alertaCartao="";
+    if(mediaCartao > mediaD*0.4){
+        alertaCartao="\n💳 Alto uso de cartão pode te levar ao negativo.";
+    }
+
+    previsaoTexto.innerText = `
+💰 Possível ganho: R$ ${mediaR.toFixed(2)}
+📉 Possível gasto: R$ ${mediaD.toFixed(2)}
+
+🔮 Saldo previsto: R$ ${saldo.toFixed(2)}
+
+🚦 Status: ${status}
+${alertaCartao}
+    `;
+
+    previsaoTexto.style.color = cor;
+}
+
+btnAdicionar.onclick=adicionarTransacao;
+monthSelector.onchange=atualizar;
+
+definirMesAtual();
+atualizar();
+</script>
+
+</body>
+</html>
